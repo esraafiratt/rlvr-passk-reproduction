@@ -1,0 +1,114 @@
+{
+ "groups": {
+  "only_rl": {
+   "problems": [
+    "math500-153",
+    "math500-247"
+   ],
+   "base": {
+    "correct": 0.0,
+    "degenerate": 0.034,
+    "truncated": 0.122,
+    "no_answer": 0.003,
+    "wrong": 0.841
+   },
+   "rl": {
+    "correct": 0.156,
+    "degenerate": 0.034,
+    "truncated": 0.073,
+    "no_answer": 0.0,
+    "wrong": 0.737
+   }
+  },
+  "only_base": {
+   "problems": [
+    "math500-118",
+    "math500-199",
+    "math500-295",
+    "math500-326"
+   ],
+   "base": {
+    "correct": 0.133,
+    "degenerate": 0.053,
+    "truncated": 0.137,
+    "no_answer": 0.0,
+    "wrong": 0.677
+   },
+   "rl": {
+    "correct": 0.0,
+    "degenerate": 0.005,
+    "truncated": 0.081,
+    "no_answer": 0.0,
+    "wrong": 0.914
+   }
+  },
+  "all": {
+   "problems": [
+    "math500-100",
+    "math500-108",
+    "math500-118",
+    "math500-130",
+    "math500-150",
+    "math500-153",
+    "math500-164",
+    "math500-17",
+    "math500-196",
+    "math500-199",
+    "math500-201",
+    "math500-231",
+    "math500-24",
+    "math500-247",
+    "math500-26",
+    "math500-274",
+    "math500-285",
+    "math500-295",
+    "math500-311",
+    "math500-326",
+    "math500-333",
+    "math500-366",
+    "math500-367",
+    "math500-370",
+    "math500-393",
+    "math500-405",
+    "math500-415",
+    "math500-419",
+    "math500-420",
+    "math500-431",
+    "math500-436",
+    "math500-44",
+    "math500-452",
+    "math500-459",
+    "math500-481",
+    "math500-493",
+    "math500-56",
+    "math500-58",
+    "math500-62",
+    "math500-64"
+   ],
+   "base": {
+    "correct": 0.11,
+    "degenerate": 0.062,
+    "truncated": 0.132,
+    "no_answer": 0.0,
+    "wrong": 0.696
+   },
+   "rl": {
+    "correct": 0.238,
+    "degenerate": 0.005,
+    "truncated": 0.057,
+    "no_answer": 0.0,
+    "wrong": 0.701
+   }
+  }
+ },
+ "independence": {
+  "base": {
+   "duplicate_within_seed": 0.0078125,
+   "shared_across_seeds": 35
+  },
+  "rl": {
+   "duplicate_within_seed": 0.10807291666666667,
+   "shared_across_seeds": 424
+  }
+ }
+}

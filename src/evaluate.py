@@ -19,8 +19,10 @@ def evaluate(path: str) -> dict:
         meta = json.loads(f.readline())["meta"]
         rows = [json.loads(line) for line in f]
 
-    per_problem, no_box = {}, 0
+    per_problem, no_box, lengths, truncated = {}, 0, [], []
     for r in rows:
+        lengths += [x for x in r.get("lengths", []) if x is not None]
+        truncated += [x for x in r.get("truncated", []) if x is not None]
         flags = [grade(c, r["answer"]) for c in r["completions"]]
         no_box += sum(extract_boxed(c) is None for c in r["completions"])
         per_problem[r["id"]] = sum(flags)
@@ -33,6 +35,8 @@ def evaluate(path: str) -> dict:
         "correct_counts": per_problem,
         "pass_at_k": curve,
         "no_boxed_fraction": no_box / (len(rows) * n),
+        "mean_tokens": sum(lengths) / len(lengths) if lengths else None,
+        "truncated_fraction": sum(truncated) / len(truncated) if truncated else None,
     }
     with open(path.replace(".jsonl.gz", ".graded.json"), "w") as f:
         json.dump(out, f, indent=1)
@@ -42,6 +46,7 @@ def evaluate(path: str) -> dict:
 if __name__ == "__main__":
     for p in sys.argv[1:]:
         res = evaluate(p)
-        print(p, f"(no \\boxed: {res['no_boxed_fraction']:.1%})")
+        print(p)
+        print(f"  no \\boxed: {res['no_boxed_fraction']:.1%}  mean tokens: {res['mean_tokens']}  truncated: {res['truncated_fraction']}")
         for k, v in res["pass_at_k"].items():
             print(f"  pass@{k:<4d} {v:.3f}")

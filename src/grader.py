@@ -1,8 +1,11 @@
 """Answer extraction and checking for math problems.
 
-The model is told to put its final answer in \\boxed{...}. We take the LAST
-\\boxed{} in the completion (models often box intermediate results too), then
-compare it to the reference answer.
+Answer extraction, in order (same rule for every model):
+1. the LAST \\boxed{...} (models often box intermediate results too);
+2. otherwise the text after the last "the answer is";
+3. otherwise the last number in the completion.
+The abel prompt does not ask for \\boxed{}, so steps 2-3 keep the base model
+from being scored wrong just for its answer format.
 
 Checking order:
 1. math_verify (Hugging Face) if installed - symbolic LaTeX equivalence.
@@ -85,5 +88,21 @@ def is_equiv(pred: str | None, ref: str) -> bool:
     return fp is not None and fr is not None and abs(fp - fr) < 1e-6 * max(1.0, abs(fr))
 
 
+_ANSWER_IS = re.compile(r"answer is[:\s]*(.+)", re.IGNORECASE)
+_NUMBER = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?(?:/\d+)?")
+
+
+def extract_answer(text: str) -> str | None:
+    boxed = extract_boxed(text)
+    if boxed is not None:
+        return boxed
+    m = list(_ANSWER_IS.finditer(text))
+    if m:
+        ans = m[-1].group(1).strip().split("\n")[0]
+        return ans.strip(" .$")
+    nums = _NUMBER.findall(text)
+    return nums[-1] if nums else None
+
+
 def grade(completion: str, ref: str) -> bool:
-    return is_equiv(extract_boxed(completion), ref)
+    return is_equiv(extract_answer(completion), ref)

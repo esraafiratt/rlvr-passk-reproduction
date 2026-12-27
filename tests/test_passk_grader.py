@@ -43,3 +43,20 @@ def test_grade():
     assert grade(r"\boxed{1,000}", "1000")
     assert grade(r"\boxed{90^\circ}", "90")
     assert not grade(r"\boxed{3}", "4")
+
+
+def test_is_degenerate():
+    from src.diagnostics import is_degenerate
+
+    assert is_degenerate("x = 2\n" + ".onActivityResult\n" * 30)
+    assert not is_degenerate("step 1\nstep 2\n\\boxed{3}")
+
+
+def test_answer_fallbacks():
+    from src.grader import extract_answer
+    from src.prompts import build_prompt
+
+    assert grade("so 3 + 4 = 7. The answer is 7.", "7")
+    assert grade("Adding up we get 12 apples, so 12", "12")
+    assert extract_answer(r"\boxed{5} ... the answer is 6") == "5"  # boxed wins
+    assert build_prompt("1+1?").startswith("Question:\n1+1?\nAnswer:")

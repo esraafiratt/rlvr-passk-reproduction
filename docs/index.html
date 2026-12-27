@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A reproduction of Yue et al. (NeurIPS 2025): does RL with verifiable rewards teach LLMs new reasoning, or only sharpen what the base model already knows?">
+  <title>Does RL Really Teach LLMs New Reasoning? A Reproduction</title>
+  <!-- Layout follows the Academic Project Page Template (Bulma + Google fonts). -->
+  <link href="https://fonts.googleapis.com/css?family=Google+Sans|Noto+Sans|Castoro" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@0.9.4/css/bulma.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] } };</script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+  <style>
+    body { font-family: 'Noto Sans', sans-serif; }
+    .publication-title, h2.title, h3.title { font-family: 'Google Sans', sans-serif; }
+    .content p, .content li { line-height: 1.7; }
+    .todo { background: #fff4e5; border-left: 4px solid #f59f00; padding: .6rem .9rem; color: #7a4b00; }
+    .widget { border: 1px solid #e5e7eb; border-radius: 10px; padding: 1rem 1.2rem; margin: 1.2rem 0; background: #fafbfc; }
+    .widget label { font-weight: 600; margin-right: .4rem; }
+    .widget input[type=range] { width: 220px; vertical-align: middle; }
+    .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+    table.table td, table.table th { vertical-align: middle; }
+    .tag-ok { color: #2b8a3e; font-weight: 600; }
+    .tag-part { color: #e67700; font-weight: 600; }
+    .tag-no { color: #c92a2a; font-weight: 600; }
+    code { font-size: .88em; }
+    svg text { font-family: 'Noto Sans', sans-serif; }
+  </style>
+</head>
+<body>
+
+<!-- ============================== HEADER ============================== -->
+<section class="hero">
+  <div class="hero-body">
+    <div class="container is-max-desktop has-text-centered">
+      <h1 class="title is-2 publication-title">Does RL Really Teach LLMs New Reasoning?</h1>
+      <p class="subtitle is-5">A small-scale reproduction of Yue et al., <i>Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?</i> (NeurIPS 2025)</p>
+      <div class="is-size-5 publication-authors">Esra Nur Fırat</div>
+      <div class="is-size-6">CMP5103 Artificial Intelligence · Bahçeşehir University · Fall 2026</div>
+      <div class="buttons is-centered" style="margin-top:1rem">
+        <a class="button is-dark is-rounded" href="https://github.com/esraafiratt/rlvr-passk-reproduction"><span class="icon"><i class="fab fa-github"></i></span><span>Code</span></a>
+        <a class="button is-dark is-rounded" href="https://arxiv.org/abs/2504.13837"><span class="icon"><i class="fas fa-file-pdf"></i></span><span>Original paper</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== 1. SUMMARY ============================== -->
+<section class="section">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">1. Summary and scorecard</h2>
+    <p>We reimplemented the pass@k evaluation of Yue et al. and compared Qwen2.5-1.5B with its RLVR-trained version (SimpleRL-Zoo) on 40 MATH-500 problems, 256 samples per problem over 4 seeds. The RL model is far ahead at k = 1 (0.47 vs 0.21) and the gap shrinks steadily as k grows, to 0.075 at k = 256 (0.900 vs 0.825), but at our scale the curves do not cross and the RL model solves 4 problems the base model never solves. Two experiments go beyond the paper. Doubling the base model's token budget changed nothing, because about 20% of its samples do not terminate even at 4096 tokens, so the remaining gap is not a budget artefact. Repeating the study with the 0.5B pair, a scale the paper did not test, reproduces the paper's central result: the base model overtakes the RL model between k = 64 and k = 128, and it solves more problems that the RL model never solves (4 vs 2). Along the way we found and fixed two silent pipeline failures (a prompt mismatch and correlated random seeds) that would have distorted the comparison.</p>
+    <table class="table is-fullwidth is-striped">
+      <thead><tr><th>#</th><th>Claim from the paper</th><th>Our test</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td>C1</td><td>The RL-trained model beats its base model at small k (pass@1).</td><td>pass@1, 40 MATH-500 problems, 4 seeds</td><td class="tag-ok">Reproduced</td></tr>
+        <tr><td>C2</td><td>At large k the base model catches up with and overtakes the RL model.</td><td>pass@k for k = 1 … 256</td><td class="tag-part">Partly: at 1.5B the gap shrinks from 0.27 to 0.075 but the curves do not cross by k = 256; at 0.5B they cross (E2)</td></tr>
+        <tr><td>C3</td><td>Problems the RL model solves are (almost) a subset of those the base model solves.</td><td>Coverage over all 256 samples per problem</td><td class="tag-part">Mixed: not at 1.5B (4 RL-only vs 1 base-only, weak evidence); yes at 0.5B (2 RL-only vs 4 base-only)</td></tr>
+        <tr><td>E1</td><td><i>Extension (our hypothesis):</i> the remaining gap at large k comes from the base model running out of tokens.</td><td>Base model with 4096 instead of 2048 tokens, 3 seeds</td><td class="tag-no">Rejected: no change; truncation stays at 20%</td></tr>
+        <tr><td>E2</td><td><i>New setting:</i> does the result hold for a smaller model than the paper tested?</td><td>Same study with the 0.5B base/RL pair, 3 seeds</td><td class="tag-ok">Yes: crossover between k = 64 and 128</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================== 2. METHOD ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">2. The method explained</h2>
+
+    <h3 class="title is-4">2.1 The question</h3>
+    <p>Reasoning models such as DeepSeek-R1 are built with <b>reinforcement learning with verifiable rewards (RLVR)</b>. The recipe is simple: take a pretrained language model, let it answer math problems, give it reward 1 if the final answer is correct and 0 otherwise, and update the model to make rewarded answers more likely. No human writes the solutions; a checker only compares final answers.</p>
+    <p>RLVR clearly raises accuracy. The question of the paper is <i>why</i>. There are two very different stories:</p>
+    <ol>
+      <li><b>Expansion.</b> RL discovers new ways of reasoning, so the trained model can solve problems the base model never could.</li>
+      <li><b>Sharpening.</b> The base model could already solve those problems <i>sometimes</i>; RL only makes it pick the right path more often.</li>
+    </ol>
+    <p>Accuracy with one answer per problem cannot tell these apart: both stories raise it. To separate them we need to ask what a model can do <i>when given many attempts</i>.</p>
+
+    <h3 class="title is-4">2.2 Measuring what a model <i>can</i> do: pass@k</h3>
+    <p>Language models sample: ask the same question twice and you get two different solutions. Suppose that on one problem a model is correct with probability $p$ per attempt. If we let it try $k$ times and count the problem as solved when <i>any</i> attempt is correct, the chance of success is</p>
+    $$\text{pass@}k = 1 - (1-p)^k .$$
+    <p>Two problems make the idea concrete. On problem A the model is correct 50% of the time: pass@1 = 0.5, but pass@8 = 1 − 0.5<sup>8</sup> ≈ 0.996. On problem B it is correct only 2% of the time: pass@1 = 0.02, yet pass@128 = 1 − 0.98<sup>128</sup> ≈ 0.92. Problem B is <i>within reach</i> of the model; it just needs many attempts. If $p = 0$ exactly, no number of attempts helps: the problem is outside the model's <b>reasoning boundary</b>. Averaged over a benchmark, pass@k for very large k estimates how much of the benchmark lies inside that boundary.</p>
+    <p>This turns the question of §2.1 into a measurement. Under <b>expansion</b>, the RL model should stay above the base model at every k, because it can reach problems the base model cannot. Under <b>sharpening</b>, the RL model wins at small k (it is right more often), but the base model catches up at large k, and if RL made some solutions <i>less</i> likely the base model ends up higher.</p>
+
+    <h3 class="title is-4">2.3 How RLVR trains a model, and why it tends to sharpen</h3>
+    <p>To see which of the two stories to expect, look at what one RL step does. SimpleRL-Zoo, whose model we test, uses <b>GRPO</b>. For each training question:</p>
+    <ol>
+      <li>Sample a <b>group</b> of G answers from the current model (G = 8 here).</li>
+      <li>Give each answer reward <i>r</i> = 1 if its final answer is correct, 0 otherwise.</li>
+      <li>Compare each answer with its group: its <b>advantage</b> is (<i>r</i> − group mean) / group std. Correct answers in a mostly-wrong group get a large positive advantage, wrong answers a negative one.</li>
+      <li>Change the weights to raise the log-probability of every answer in proportion to its advantage: positive answers become more likely, negative ones less likely.</li>
+    </ol>
+    <p><b>A small example.</b> The model answers a question correctly 25% of the time. In a group of 8 it gets 2 right: mean reward 0.25, std 0.43, so each correct answer gets advantage (1 − 0.25)/0.43 ≈ +1.7 and each wrong one (0 − 0.25)/0.43 ≈ −0.6. After the update, the reasoning in those two correct answers is more likely the next time.</p>
+    <p>Two properties of this update suggest why the paper finds sharpening:</p>
+    <ul>
+      <li><b>Only sampled answers get a signal.</b> The update can only reinforce reasoning the model actually produced. If a correct line of reasoning has probability 0.02, a group of 8 contains it with probability 1 − 0.98<sup>8</sup> ≈ 15%; most steps never see it. And if all 8 answers are wrong (or all right), every advantage is 0 and the question teaches nothing.</li>
+      <li><b>Probability is a fixed budget.</b> The probabilities of all answers sum to 1. When the common correct path gains, something must lose, including the <i>rare correct</i> paths that are seldom sampled and therefore seldom rewarded.</li>
+    </ul>
+    <p>The figure simulates this on a single problem with five solution paths, using the update above (<code>src/toy_figure.py</code>; an illustration, not a trained LLM). RL drives the probability of answering correctly from 0.32 to 0.99, which is exactly what pass@1 rewards. But the rare correct path E shrinks from 0.02 to 0.001: the model has become much more reliable and slightly less capable. Within one problem, the update cannot create a path with probability 0, because a path that is never sampled is never rewarded.</p>
+    <p><b>The caveat.</b> A real LLM is not a table of paths per problem: its weights are shared, so reinforcing a step on one problem can make a correct path more likely on another. That is the route by which RL <i>could</i> expand what a model can solve, and the paper's claim is that in practice this effect is smaller than the narrowing. Whether it is, is an empirical question, which is what the measurements below test.</p>
+    <figure><img src="static/rlvr_update.png" alt="probabilities of five solution paths before and after RL"><figcaption>Simulated GRPO updates on one problem (group size 8, 30 steps). Blue: base model. Orange: after RL. RL concentrates probability on the common correct path A; the rare correct path E almost disappears.</figcaption></figure>
+    <p>This is the <b>sharpening</b> story of §2.1, and it predicts something measurable: RL should win when the model gets one attempt, but lose ground when it gets many, because the many-attempt score depends on how many problems have <i>any</i> correct path, rare ones included.</p>
+
+    <h3 class="title is-4">2.4 Why sharpening makes the curves cross: a toy model</h3>
+    <p>Scale the single problem up to a benchmark.</p>
+    <p>Consider ten problems. The base model has a small chance on all of them. RL pushes probability mass onto the solutions it was rewarded for: on six problems $p$ rises to 0.6, but on the other four the rarely-used correct path is squeezed out and $p$ falls to 0. Move the slider to see what each model achieves with k attempts.</p>
+    <div class="widget" id="toy">
+      <label for="toyk">k =</label><input type="range" id="toyk" min="0" max="8" step="1" value="0"> <span class="num" id="toykv">1</span>
+      <svg id="toysvg" viewBox="0 0 640 260" width="100%" role="img" aria-label="pass@k of toy base and RL models"></svg>
+      <p style="margin:0">Base: <span class="num" id="toyb"></span> · RL: <span class="num" id="toyr"></span> <span id="toymsg"></span></p>
+    </div>
+    <p>At k = 1 the RL model is far ahead. The RL curve, however, can never pass 0.6: four problems are gone for good. The base model keeps climbing and crosses it. A crossover like this, measured on real models, is the signature of sharpening, and it is the central result we try to reproduce.</p>
+
+    <h3 class="title is-4">2.5 Estimating pass@k without bias</h3>
+    <p>In practice we do not know $p$. We draw $n$ samples per problem (here $n = 64$ per seed) and count the correct ones, $c$. The obvious plug-in estimate $1-(1-c/n)^k$ is <b>biased</b>: it treats the $n$ samples as if we could redraw them with replacement. The unbiased estimator (Chen et al., 2021) asks the exact question instead: if we pick $k$ of our $n$ samples <i>without</i> replacement, what is the chance that at least one is correct?</p>
+    $$\widehat{\text{pass@}k} = 1 - \frac{\binom{n-c}{k}}{\binom{n}{k}} .$$
+    <p><b>Worked example.</b> $n = 4$ samples, $c = 1$ correct, $k = 2$. There are $\binom{4}{2} = 6$ ways to pick two samples, and $\binom{3}{2} = 3$ of them miss the correct one, so pass@2 $= 1 - 3/6 = 0.5$. The plug-in formula gives $1 - 0.75^2 = 0.4375$. With $k = n = 4$ the gap is larger: every pick of all four samples contains the correct one, so pass@4 $= 1$, while the plug-in gives only 0.68. The bias always goes the same way, so it would make <i>large-k</i> numbers look worse, exactly where the paper's claim lives. Our code checks the estimator against brute-force enumeration of all subsets (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/tests/test_passk_grader.py">tests</a>).</p>
+    <div class="widget">
+      <label>n</label><input type="range" id="cn" min="1" max="256" value="16"> <span class="num" id="cnv"></span>&nbsp;&nbsp;
+      <label>c</label><input type="range" id="cc" min="0" max="16" value="2"> <span class="num" id="ccv"></span>&nbsp;&nbsp;
+      <label>k</label><input type="range" id="ck" min="1" max="16" value="8"> <span class="num" id="ckv"></span>
+      <p style="margin:.6rem 0 0">Unbiased: <span class="num" id="cu"></span> · Plug-in: <span class="num" id="cp"></span> · Difference: <span class="num" id="cd"></span></p>
+    </div>
+    <p>Computing $\binom{n}{k}$ directly overflows for $n = 256$, so the code uses the equivalent product $\prod_{i=n-c+1}^{n}(1 - k/i)$ (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/passk.py#L22">src/passk.py</a>).</p>
+
+    <h3 class="title is-4">2.6 What we test</h3>
+    <p>We compare <b>Qwen2.5-1.5B</b> (base) with <b>Qwen-2.5-1.5B-SimpleRL-Zoo</b>, the same model after RLVR training by the SimpleRL-Zoo authors. Using a published pair keeps the comparison clean: the only difference between the two models is RL. The claims C1–C3 and our two experiments beyond the paper (E1, E2) are listed in the scorecard above.</p>
+    <p><b>A caveat to keep in mind.</b> pass@k at large k measures "some sample reached the right final answer", not "the reasoning was right". With enough attempts a model can land on a correct answer through flawed reasoning or a lucky guess, especially when the answer is a small integer. This could inflate the numbers of whichever model guesses more; in §6 we measure how much it matters for our grader.
+  </div>
+</section>
+
+<!-- ============================== 3. IMPLEMENTATION ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">3. Implementation</h2>
+    <p>The pipeline has three stages: <b>sample</b> $n$ completions per problem with vLLM (<code>src/sample.py</code>), <b>grade</b> each completion against the reference answer (<code>src/grader.py</code>, <code>src/evaluate.py</code>), and <b>aggregate</b> correct counts into pass@k curves, seed statistics and coverage (<code>src/passk.py</code>, <code>src/analysis.py</code>). Every number on this page is produced by these scripts from the saved completions.</p>
+    <table class="table is-fullwidth is-narrow">
+      <thead><tr><th>Setting</th><th>Paper</th><th>Ours</th></tr></thead>
+      <tbody>
+        <tr><td>Models</td><td>Qwen2.5 7B/14B/32B, LLaMA-3.1-8B and others</td><td>Qwen2.5-1.5B and its SimpleRL-Zoo RL version</td></tr>
+        <tr><td>Benchmark</td><td>Several math benchmarks (full)</td><td>MATH-500, fixed random subset of 40 problems</td></tr>
+        <tr><td>Samples per problem</td><td>up to 256</td><td>64 per seed × 4 seeds (256 pooled)</td></tr>
+        <tr><td>Temperature / top-p</td><td>0.6 / 0.95</td><td>0.6 / 0.95</td></tr>
+        <tr><td>Max new tokens</td><td>16,384</td><td>2048 (4096 in the extension)</td></tr>
+        <tr><td>Prompt</td><td>Zero-shot, same prompt as RLVR training, for both models</td><td>SimpleRL-Zoo "abel" prompt (its training prompt for 1.5B), identical for both models</td></tr>
+        <tr><td>Precision / hardware</td><td>—</td><td>fp16, one NVIDIA T4 (Colab)</td></tr>
+      </tbody>
+    </table>
+    <h3 class="title is-4">Details the paper does not spell out</h3>
+    <ol>
+      <li><b>The prompt decides whether the base model works at all.</b> We first used the Qwen chat template (<code>qwen-boxed</code>). The 1.5B base model then often collapsed into loops of junk tokens (<code>.onActivityResult</code> repeated hundreds of times). SimpleRL-Zoo trains small models with the plain prompt <code>Question:\n…\nAnswer:\nLet's think step by step.\n</code>; with it, degenerate samples fell from 26% to 4% (base) and from 20% to 0% (RL). See §6 for how we found this. (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/prompts.py#L14">src/prompts.py</a>)</li>
+      <li><b>Stop tokens.</b> Qwen2.5 base checkpoints stop only on <code>&lt;|endoftext|&gt;</code>. They often emit <code>&lt;|im_end|&gt;</code> and keep going, so we stop on both (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/sample.py#L23">src/sample.py</a>).</li>
+      <li><b>Stop strings.</b> After answering, the base model frequently writes a new <code>Question:</code> and answers that too. Generation stops at <code>\nQuestion:</code>, so we never grade an invented problem (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/prompts.py#L27">src/prompts.py</a>).</li>
+      <li><b>Answer extraction.</b> The plain prompt does not ask for <code>\boxed{}</code>. We take the last <code>\boxed{}</code>, else the text after the last "the answer is", else the last number, with the same rule for both models, so neither is penalised for format; §6 measures how much the fallback matters (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/grader.py#L95">src/grader.py</a>).</li>
+      <li><b>Degenerate samples are counted separately.</b> A completion that ends in ≥10 identical consecutive lines is flagged, so generation failures are visible and not mixed silently with honest wrong answers (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/diagnostics.py#L19">src/diagnostics.py</a>).</li>
+      <li><b>fp16 on a T4 is fine.</b> The T4 has no bf16 support, so we ran fp16 and tested the suspicion that this caused the junk loops: fp32 produced the same loops at about 3× the run time. We kept fp16.</li>
+      <li><b>Seeds must be spaced apart.</b> vLLM gives the <i>j</i>-th of the <i>n</i> samples of a request the seed <code>seed + j</code>. With seeds 0, 1, 2 and n = 64, seed 1's samples were seed 0's shifted by one position: 87% of base completions were identical across "independent" seeds (83% for RL), which made the seed spread look tiny (±0.002) and the pooled 192-sample curve fall <i>below</i> the 64-sample one. Using request seeds 0 / 10000 / 20000 removed the overlap (0.0–0.1% for base; the remaining ~3% for RL are genuine duplicates of short, confident answers). Seeds 1 and 2 were regenerated and a fourth seed (30000) was added (<a href="https://github.com/esraafiratt/rlvr-passk-reproduction/blob/main/src/sample.py#L29">src/sample.py</a>, check: <code>src/seedcheck.py</code>).</li>
+      <li><b>Unbiased estimator in product form</b> to avoid overflow (§2.5).</li>
+      <li><b>Resumable runs.</b> Free Colab sessions disconnect; each run writes to a temporary file that is renamed only when complete, and finished runs are skipped on restart.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================== 4. RESULTS ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">4. Results</h2>
+    <figure><img src="static/passk_main.png" alt="pass@k of base and RL models"><figcaption>pass@k on 40 MATH-500 problems. Solid: mean of 4 seeds with ±1 std band (64 samples per seed). Dashed: all 256 samples pooled, which extends the curve to k = 256. The two agree wherever they overlap, as they should once seeds are independent.</figcaption></figure>
+    <table class="table is-narrow">
+      <thead><tr><th>k</th><th>1</th><th>2</th><th>4</th><th>8</th><th>16</th><th>32</th><th>64</th><th>128*</th><th>256*</th></tr></thead>
+      <tbody>
+        <tr><td>Base</td><td>0.208 ± 0.006</td><td>0.304 ± 0.010</td><td>0.410 ± 0.017</td><td>0.519 ± 0.024</td><td>0.624 ± 0.034</td><td>0.713 ± 0.041</td><td>0.781 ± 0.038</td><td>0.812</td><td>0.825</td></tr>
+        <tr><td>RL</td><td>0.473 ± 0.004</td><td>0.552 ± 0.003</td><td>0.634 ± 0.007</td><td>0.714 ± 0.012</td><td>0.780 ± 0.017</td><td>0.828 ± 0.023</td><td>0.863 ± 0.032</td><td>0.885</td><td>0.900</td></tr>
+        <tr><td>RL − Base</td><td>0.265</td><td>0.248</td><td>0.224</td><td>0.195</td><td>0.156</td><td>0.115</td><td>0.082</td><td>0.073</td><td>0.075</td></tr>
+      </tbody>
+    </table>
+    <p class="is-size-7">Mean ± std over seeds 0–3 (64 samples each). *k = 128 and 256 use all 256 pooled samples (one estimate, no std).</p>
+    <p><b>Coverage.</b> Pooling all 256 samples, 32 problems are solved by both models, 4 only by the RL model, 1 only by the base model and 3 by neither. Taken at face value, the paper's claim that RL-solved problems are (almost) a subset of base-solved ones does not hold at our scale.</p>
+    <p><b>But the evidence is thin.</b> Three of the four RL-only problems are rare successes for the RL model too: it solves them in 2.0%, 2.7% and 5.1% of its samples (only one, at 59%, is a clear RL win). On problems this hard, who "covers" them is close to a coin flip. If the base model's success rate on such a problem were 0.5%, it would miss it in all 256 attempts with probability 0.995<sup>256</sup> ≈ 28%. Distinguishing "the base model cannot solve this" from "the base model solves it rarely" needs far more samples than 256, which is why we report C3 as not reproduced <i>with weak evidence</i>.</p>
+    <p><b>Why does the base model miss the RL-only problems?</b> We classified all 1,024 base samples on them: 72% finish with a wrong answer, 17% hit the length limit and 10% loop. So they are not problems the base model "almost" solves but fails to write down: in most attempts it reasons to a wrong answer.</p>
+    <p class="is-size-7">The classes are exclusive and assigned in order: correct, then loop, then truncated, then wrong. "Truncated" therefore counts only samples that hit the length limit <i>and</i> are neither correct nor looping. Counting every sample that hit the limit, whatever its class, gives the 19–21% (base) and 6–7% (RL) quoted under Generation health.</p>
+    <table class="table is-narrow">
+      <thead><tr><th></th><th>Correct</th><th>Loop (degenerate)</th><th>Truncated</th><th>Wrong answer</th></tr></thead>
+      <tbody>
+        <tr><td>Base, all 40 problems</td><td>20.8%</td><td>7.1%</td><td>11.8%</td><td>60.3%</td></tr>
+        <tr><td>RL, all 40 problems</td><td>47.3%</td><td>0.2%</td><td>6.3%</td><td>46.2%</td></tr>
+        <tr><td>Base, 4 RL-only problems</td><td>0.0%</td><td>10.3%</td><td>17.4%</td><td>72.4%</td></tr>
+        <tr><td>RL, 4 RL-only problems</td><td>17.2%</td><td>0.0%</td><td>10.8%</td><td>72.0%</td></tr>
+      </tbody>
+    </table>
+    <figure><img src="static/per_problem.png" alt="per-problem accuracy base vs RL" style="max-width:55%"><figcaption>Each dot is one problem: fraction of correct samples for the base model (x) and the RL model (y), pooled over 256 samples each. Orange: solved only by RL; blue: solved only by the base model.</figcaption></figure>
+    <p><b>Per problem.</b> RL raises the success rate on 29 of the 40 problems and lowers it on 8. Sharpening predicts exactly this pattern: large gains where the base model already succeeds sometimes, and losses on a few problems where RL moved probability away from the base model's correct paths. One problem (base 63% → RL 14%) is a clear case of the narrowing in §2.3.</p>
+    <p><b>What a real RL win looks like.</b> MATH-500 problem 431 asks for the range of $f(x) = (\arccos x)^2 + (\arcsin x)^2$ (answer: [π²/8, 5π²/4]). The base model never solves it in 256 attempts; the RL model solves it 59% of the time. Shortened, representative samples:</p>
+    <blockquote style="font-size:.9em;border-left:3px solid #2a6fdb;padding-left:.8em"><b>Base:</b> "For x ∈ [−1, 1], we have f(x) = (arccos x)² + (arcsin x)² = 1, so the range of f(x) is [1, 1]."</blockquote>
+    <blockquote style="font-size:.9em;border-left:3px solid #d9480f;padding-left:.8em"><b>RL:</b> "… we have arccos x + arcsin x = π/2. Let arccos x = θ … f(x) = θ² + (π/2 − θ)² = 2θ² − πθ + π²/4 … θ ranges from 0 to π … the vertex occurs at θ = π/4, g(π/4) = π²/8 … we evaluate g at the endpoints …"</blockquote>
+    <p>The base model confuses the identity for the <i>sum</i> of the angles with one for their squares and stops after one line; 95% of its samples on this problem end in a wrong answer. The RL model reliably finds the right identity and turns the problem into a quadratic. This is the kind of win the paper's question is about: either RL taught a step the base model lacks, or the base model knows it but finds it less than once in 256 tries; pass@256 cannot tell these apart. (All four RL-only problems, with full samples, are in <code>results/main/examples.json</code>.)</p>
+    <p><b>Generation health.</b> 7–8% of base samples end in a repetition loop and 19–21% hit the 2048-token limit, consistently across all four seeds; for the RL model the numbers are 0% and 6–7%. This asymmetry is what our extension (§5) investigates.</p>
+    <p><b>Comparison with the paper.</b> The paper reports its pass@k curves for 7B-and-larger models; the 1.5B pair is not among them, so there is no number to place directly next to ours. For a like-for-like check we use SimpleRL-Zoo's published pass@1 for these exact checkpoints (below). What we can compare with the paper is the <i>shape</i> of the result: RL ahead at small k, the gap shrinking with k, and the base model ahead at large k. Our 1.5B pair shows the first two but not the third within k ≤ 256; our 0.5B pair shows all three (§5.2).</p>
+    <h3 class="title is-4">Sanity check against published pass@1</h3>
+    <p>Before the main run we checked that our pipeline reproduces the accuracy SimpleRL-Zoo reports for these exact checkpoints on MATH-500: 29.6 (base) and 59.0 (RL). On a 10-problem pilot with 16 samples each we measured pass@1 = 0.28 (base) and 0.54 (RL); on the 40-problem subset of the main run, 0.208 and 0.473. Both models are lower than the published full-benchmark numbers by a similar margin, which points to our random subset being somewhat harder than average rather than to a pipeline error; the RL−base gap (0.265) is close to the published one (0.29).</p>
+  </div>
+</section>
+
+<!-- ============================== 5. EXTENSION ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">5. Beyond the paper</h2>
+    <h3 class="title is-4">5.1 Is the remaining gap a token-budget artefact?</h3>
+    <p><b>Hypothesis.</b> At large k the base model still trails the RL model. One cheap explanation: about 20% of base samples are cut off at 2048 tokens, so the base model may simply run out of room before writing its answer. If so, giving it more tokens should close the gap, and the crossover the paper reports might appear.</p>
+    <p><b>Test.</b> We reran the base model on the same 40 problems with a 4096-token limit, 64 samples × 3 seeds, everything else unchanged.</p>
+    <figure><img src="static/ext_tokens.png" alt="pass@k for base with 2048 and 4096 tokens and RL"><figcaption>Base model with 2048 (blue) and 4096 tokens (purple), RL model with 2048 tokens (orange). Mean of seeds ± std (4 seeds for 2048 tokens, 3 for 4096); dashed: pooled.</figcaption></figure>
+    <table class="table is-narrow">
+      <thead><tr><th></th><th>pass@1</th><th>pass@16 (pooled)</th><th>pass@128 (pooled)</th><th>Truncated</th><th>Run time / seed (T4)</th></tr></thead>
+      <tbody>
+        <tr><td>Base, 2048 tokens</td><td>0.208</td><td>0.621</td><td>0.812</td><td>19–21%</td><td>~25 min</td></tr>
+        <tr><td>Base, 4096 tokens</td><td>0.207</td><td>0.633</td><td>0.819</td><td>19–21%</td><td>~73 min</td></tr>
+        <tr><td>RL, 2048 tokens</td><td>0.473</td><td>0.779</td><td>0.885</td><td>6–7%</td><td>~25 min</td></tr>
+      </tbody>
+    </table>
+    <p><b>Result: hypothesis rejected.</b> pass@k is unchanged within seed noise, and the truncation rate does not move: the same ~20% of samples hit the limit whether it is 2048 or 4096 tokens. These are not solutions that were about to finish: doubling the budget let essentially none of them finish and only made them longer (the run took three times as long). We cannot prove they would never finish, but at any practical budget they behave as non-terminating. The gap to the RL model at large k is therefore not a budget artefact.</p>
+    <p><b>What it tells us.</b> Part of what RLVR changed in this model is <i>termination</i>: the RL model's non-terminating rate is 6–7% against 20% for the base model. Combined with the failure analysis in §4, the picture at 1.5B is that RL both teaches the model to finish and, on a few problems, makes it reach answers the base model does not reach in 256 attempts.</p>
+
+    <h3 class="title is-4">5.2 A smaller model: does the claim depend on scale?</h3>
+    <p><b>Question.</b> The paper shows its crossovers for 7B models and larger; at 1.5B we saw none. Is there a scale at which the claim holds for this model family? We repeated the main experiment with the 0.5B pair from the same source (<code>Qwen/Qwen2.5-0.5B</code> vs <code>hkust-nlp/Qwen-2.5-0.5B-SimpleRL-Zoo</code>, same 40 problems, same prompt and settings, 64 samples × 3 seeds). <b>Expectation:</b> a weaker model should behave like the 1.5B one, only lower.</p>
+    <figure><img src="static/scale.png" alt="pass@k for 0.5B and 1.5B base and RL models"><figcaption>pass@k for both model pairs. Solid: mean over seeds ± std; dashed: all seeds pooled (192 samples for 0.5B, 256 for 1.5B). At 0.5B the base model (blue) overtakes the RL model (purple) between k = 64 and 128.</figcaption></figure>
+    <table class="table is-narrow">
+      <thead><tr><th></th><th>pass@1</th><th>pass@16</th><th>pass@64</th><th>pass@128 (pooled)</th><th>Solved only by this model</th></tr></thead>
+      <tbody>
+        <tr><td>0.5B base</td><td>0.110 ± 0.003</td><td>0.493 ± 0.031</td><td>0.675 ± 0.066</td><td><b>0.751</b></td><td><b>4</b></td></tr>
+        <tr><td>0.5B RL</td><td>0.238 ± 0.006</td><td>0.596 ± 0.016</td><td>0.692 ± 0.014</td><td>0.716</td><td>2</td></tr>
+        <tr><td>1.5B base</td><td>0.208 ± 0.006</td><td>0.624 ± 0.034</td><td>0.781 ± 0.038</td><td>0.812</td><td>1</td></tr>
+        <tr><td>1.5B RL</td><td>0.473 ± 0.004</td><td>0.780 ± 0.017</td><td>0.863 ± 0.032</td><td><b>0.885</b></td><td><b>4</b></td></tr>
+      </tbody>
+    </table>
+    <p><b>Result: the paper's picture appears at 0.5B.</b> The RL model is twice as good at k = 1 (0.238 vs 0.110), as at 1.5B, but its curve flattens much earlier: from k = 16 to k = 128 it gains only 0.12, the base model 0.25. The curves meet at k ≈ 64 and the base model is ahead at k = 128 (0.751 vs 0.716). Coverage flips too: the base model solves 4 problems the RL model never solves, against 2 the other way. Both C2 and C3 hold at this scale.</p>
+    <p><b>What it tells us.</b> Within this model family the crossover is not a simple function of size: it appears at 0.5B, is absent at 1.5B within k ≤ 256, and the paper reports it again at 7B and above. One reading is that RL training on the 1.5B model widened its reach on a few problems more than it narrowed it on others, while on the 0.5B model the narrowing dominated. With 40 problems, these coverage counts move by a few problems, so we read E2 as "the claim holds at some scales and not others", not as a law. Same health pattern as at 1.5B: 6–7% of 0.5B base samples loop and about 20% hit the limit, against ≤1% and 6–7% for RL. The 0.5B pass@1 (0.110 / 0.238) is again below SimpleRL-Zoo's full-benchmark numbers (15.8 / 34.4) by a similar margin as at 1.5B, consistent with our subset being harder than average.</p>
+    <!-- ============================== 6. DISCUSSION ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">6. Discussion</h2>
+    <h3 class="title is-4">Finding a silent failure</h3>
+    <p>Our first pilot gave the base model 2% pass@1, far below the published 29.6%. 87% of its samples hit the length limit and 77% contained no answer. Instead of trusting the number, we tested one explanation at a time on the same three problems × 8 samples:</p>
+    <table class="table is-narrow">
+      <thead><tr><th>Hypothesis</th><th>Test</th><th>Degenerate samples</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td>Missing stop token</td><td>stop on <code>&lt;|im_end|&gt;</code></td><td>still frequent</td><td class="tag-part">helped, not the cause</td></tr>
+        <tr><td>fp16 overflow</td><td>run in fp32</td><td>same loops, 3× slower</td><td class="tag-no">rejected</td></tr>
+        <tr><td>vLLM top-p sampler</td><td>top-p = 1.0</td><td>38%</td><td class="tag-no">rejected</td></tr>
+        <tr><td>torch.compile / CUDA graphs</td><td>eager mode</td><td>33%</td><td class="tag-no">rejected</td></tr>
+        <tr><td>vLLM itself</td><td>plain Hugging Face <code>generate</code></td><td>38%</td><td class="tag-no">rejected</td></tr>
+        <tr><td>Wrong prompt format</td><td>SimpleRL-Zoo "abel" prompt</td><td>4% (base), 0% (RL)</td><td class="tag-ok">confirmed</td></tr>
+      </tbody>
+    </table>
+    <p>The lesson for anyone reproducing RLVR results with small models: the base model's numbers are fragile, and the failure is silent. A wrong prompt does not raise an error; it only makes the base model look weak, which would have <i>exaggerated</i> the RL gain and hidden the crossover this paper is about.</p>
+    <h3 class="title is-4">Why our results differ from the paper's</h3>
+    <ul>
+      <li><b>Scale.</b> The paper's crossovers are shown for 7B models and larger. We find one at 0.5B but not at 1.5B (§5.2), so the result depends on the particular base/RL pair, not only on the method. Our base models are also weak samplers: a fifth of their samples do not terminate within our budgets, which caps how much they gain from more attempts.</li>
+      <li><b>Range of k and length.</b> We stop at k = 256 with 256 samples per problem; the gap is still shrinking slowly (0.27 → 0.075), so we cannot rule out a crossover at larger k. The paper also allows 16,384 new tokens against our 2048; our extension suggests this matters little for the 1.5B base model, whose truncated samples do not terminate even at 4096.</li>
+      <li><b>Few problems.</b> With 40 problems, one problem is 2.5 percentage points of pass@k and the coverage counts (4 vs 1) rest on a handful of problems, three of which the RL model itself solves less than 6% of the time. The seed spread at k = 64 (±0.03–0.04) reflects exactly this.</li>
+    </ul>
+    <h3 class="title is-4">Can the numbers be trusted? Measuring the grader's fallback</h3>
+    <p>Our grader falls back to the last number in a completion when there is no <code>\boxed{}</code> and no "the answer is" (§3). This is fair to the base model, which often omits the box, but it can give credit when a completion happens to end on the right number. Instead of guessing the size of this effect, we measured it (<code>src/strictness.py</code>): for every correct sample we recorded which rule found the answer, then recomputed pass@k counting only boxed or "the answer is" answers.</p>
+    <table class="table is-narrow">
+      <thead><tr><th></th><th>Correct via last-number fallback</th><th>pass@1 (all rules → strict)</th><th>pass@16</th><th>largest k (all rules → strict)</th></tr></thead>
+      <tbody>
+        <tr><td>1.5B base</td><td>12.6%</td><td>0.208 → 0.181</td><td>0.621 → 0.597</td><td>k = 256: 0.825 → 0.825</td></tr>
+        <tr><td>1.5B RL</td><td>0.7%</td><td>0.473 → 0.469</td><td>0.779 → 0.774</td><td>k = 256: 0.900 → 0.900</td></tr>
+        <tr><td>0.5B base</td><td>19.3%</td><td>0.110 → 0.089</td><td>0.497 → 0.463</td><td>k = 128: 0.751 → 0.750</td></tr>
+        <tr><td>0.5B RL</td><td>2.5%</td><td>0.238 → 0.232</td><td>0.597 → 0.583</td><td>k = 128: 0.716 → 0.716</td></tr>
+      </tbody>
+    </table>
+    <p>The fallback matters for the base models at <i>small</i> k (pass@1 drops by 2–3 points), not at large k, where the numbers are unchanged to three decimals. This is the opposite of what we expected: on the problems where a last-number answer was counted, the base model also gives the right answer in proper form in some other sample, so with many samples the problem is covered either way. None of our conclusions change under strict grading: at 1.5B the RL model stays ahead at every k, and at 0.5B the base model still overtakes it (0.750 vs 0.716 at k = 128). Two things this check cannot catch are a correct final answer reached by wrong reasoning, and answers of the RL model that are boxed but lucky; judging those would need reading the solutions, which we did only for the examples in §4.</p>
+    <h3 class="title is-4">Compute</h3>
+    <p>All runs used a single free-tier Colab T4. The final results took about 9 GPU-hours: main experiment 8 runs (~3.5 h), token-budget extension 3 runs (~3.7 h), 0.5B experiment 6 runs (~1.5 h). Pilots, diagnosis and the discarded correlated-seed runs added roughly 6 more, about 15 T4-hours in total.</p>
+  </div>
+</section>
+
+<!-- ============================== 7. REPRODUCE ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">7. Reproduce it yourself</h2>
+    <p>Environment: Python 3, one GPU with ≥15 GB memory (tested on a Colab T4), packages in <code>requirements.txt</code>.</p>
+<pre><code>pip install -r requirements.txt
+python -m pytest -q tests
+for s in 0 1 2 3; do
+  python -m src.sample --model Qwen/Qwen2.5-1.5B --n-problems 40 --n-samples 64 --seed $s --out results/main/base_s$s.jsonl.gz
+  python -m src.sample --model hkust-nlp/Qwen-2.5-1.5B-SimpleRL-Zoo --n-problems 40 --n-samples 64 --seed $s --out results/main/rl_s$s.jsonl.gz
+done
+python -m src.evaluate results/main/*_s?.jsonl.gz
+python -m src.analysis results/main figures/passk_main.png
+python -m src.failure_modes results/main      # failure classes, independence
+python -m src.per_problem results/main figures/per_problem.png
+python -m src.examples results/main          # real RL-only examples
+python -m src.toy_figure figures              # method-section figures</code></pre>
+    <p>The two experiments of §5 and all notebooks used on Colab are in the README.</p>
+    <p>Expected run time on a T4: about 25 minutes per model and seed, about 3.5 hours for the 8 runs. The extension adds <code>--max-tokens 4096</code> runs of the base model (about 75 minutes each).</p>
+  </div>
+</section>
+
+<!-- ============================== 8. REFERENCES ============================== -->
+<section class="section" style="padding-top:0">
+  <div class="container is-max-desktop content">
+    <h2 class="title is-3">8. References and AI use</h2>
+    <ul>
+      <li>Yue, Y., Chen, Z., Lu, R., Zhao, A., Wang, Z., Yue, Y., Song, S., &amp; Huang, G. (2025). Does reinforcement learning really incentivize reasoning capacity in LLMs beyond the base model? <i>Advances in Neural Information Processing Systems</i>. arXiv:2504.13837.</li>
+      <li>Zeng, W., Huang, Y., Liu, Q., Liu, W., He, K., Ma, Z., &amp; He, J. (2025). SimpleRL-Zoo: Investigating and taming zero reinforcement learning for open base models in the wild. arXiv:2503.18892.</li>
+      <li>Chen, M., et al. (2021). Evaluating large language models trained on code. arXiv:2107.03374.</li>
+      <li>Kwon, W., et al. (2023). Efficient memory management for large language model serving with PagedAttention. <i>SOSP 2023</i>. (vLLM)</li>
+    </ul>
+    <h3 class="title is-5">AI Use Declaration</h3>
+    <p>I used Claude (Anthropic), an AI assistant, throughout this project, as allowed for this course. Claude helped me choose the paper, wrote most of the code under my direction, proposed and analysed the diagnostic experiments, and drafted the text of this page. I ran every experiment myself on Colab, reported the outputs back, checked the results against the published numbers and decided what went into the report. The pipeline failures described in §3 and §6 were found by examining the actual outputs together, and every number on this page comes from the code and results in the repository. I have read and can explain each part of the code and the report.</p>
+    <p>Anthropic. (2026). <i>Claude</i> [Large language model]. https://claude.ai</p>
+  </div>
+</section>
+
+<footer class="footer"><div class="content has-text-centered is-size-7">Page layout adapted from the Academic Project Page Template. All figures on this page are generated by code in the repository.</div></footer>
+
+<script>
+// ---------- 2.3 toy model ----------
+(function () {
+  const base = Array(10).fill(0.03);
+  const rl = [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0, 0, 0, 0];
+  const ks = [1, 2, 4, 8, 16, 32, 64, 128, 256];
+  const passk = (ps, k) => ps.reduce((s, p) => s + 1 - Math.pow(1 - p, k), 0) / ps.length;
+  const svg = document.getElementById('toysvg');
+  const W = 640, H = 260, L = 50, R = 20, T = 15, B = 40;
+  const x = i => L + i * (W - L - R) / (ks.length - 1);
+  const y = v => T + (1 - v) * (H - T - B);
+  const path = ps => ks.map((k, i) => (i ? 'L' : 'M') + x(i) + ',' + y(passk(ps, k))).join(' ');
+  let g = '';
+  for (let v = 0; v <= 1.001; v += 0.25) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#e5e7eb"/><text x="${L - 8}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="#555">${v.toFixed(2)}</text>`;
+  ks.forEach((k, i) => g += `<text x="${x(i)}" y="${H - B + 18}" font-size="11" text-anchor="middle" fill="#555">${k}</text>`);
+  g += `<text x="${(L + W - R) / 2}" y="${H - 4}" font-size="12" text-anchor="middle" fill="#333">k (attempts)</text>`;
+  g += `<path d="${path(base)}" fill="none" stroke="#2a6fdb" stroke-width="2.5"/><path d="${path(rl)}" fill="none" stroke="#d9480f" stroke-width="2.5"/>`;
+  g += `<text x="${x(7) + 6}" y="${y(passk(base, 128)) + 18}" font-size="12" text-anchor="start" fill="#2a6fdb">base</text><text x="${W - R - 4}" y="${y(0.6) + 18}" font-size="12" text-anchor="end" fill="#d9480f">RL</text>`;
+  g += `<line id="toyline" y1="${T}" y2="${H - B}" stroke="#888" stroke-dasharray="4 3"/><circle id="toycb" r="5" fill="#2a6fdb"/><circle id="toycr" r="5" fill="#d9480f"/>`;
+  svg.innerHTML = g;
+  const s = document.getElementById('toyk');
+  function upd() {
+    const i = +s.value, k = ks[i], b = passk(base, k), r = passk(rl, k);
+    document.getElementById('toykv').textContent = k;
+    document.getElementById('toyb').textContent = b.toFixed(3);
+    document.getElementById('toyr').textContent = r.toFixed(3);
+    document.getElementById('toymsg').textContent = b > r ? '→ the base model is ahead' : '→ the RL model is ahead';
+    const l = document.getElementById('toyline'); l.setAttribute('x1', x(i)); l.setAttribute('x2', x(i));
+    const cb = document.getElementById('toycb'); cb.setAttribute('cx', x(i)); cb.setAttribute('cy', y(b));
+    const cr = document.getElementById('toycr'); cr.setAttribute('cx', x(i)); cr.setAttribute('cy', y(r));
+  }
+  s.addEventListener('input', upd); upd();
+})();
+
+// ---------- 2.4 estimator calculator ----------
+(function () {
+  const n = document.getElementById('cn'), c = document.getElementById('cc'), k = document.getElementById('ck');
+  const unb = (n, c, k) => { if (n - c < k) return 1; let p = 1; for (let i = n - c + 1; i <= n; i++) p *= 1 - k / i; return 1 - p; };
+  function upd() {
+    c.max = n.value; k.max = n.value;
+    if (+c.value > +n.value) c.value = n.value;
+    if (+k.value > +n.value) k.value = n.value;
+    const N = +n.value, C = +c.value, K = +k.value, u = unb(N, C, K), p = 1 - Math.pow(1 - C / N, K);
+    document.getElementById('cnv').textContent = N; document.getElementById('ccv').textContent = C; document.getElementById('ckv').textContent = K;
+    document.getElementById('cu').textContent = u.toFixed(4); document.getElementById('cp').textContent = p.toFixed(4);
+    document.getElementById('cd').textContent = (u - p >= 0 ? '+' : '') + (u - p).toFixed(4);
+  }
+  [n, c, k].forEach(e => e.addEventListener('input', upd)); upd();
+})();
+</script>
+</body>
+</html>

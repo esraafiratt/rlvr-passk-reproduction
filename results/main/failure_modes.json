@@ -1,0 +1,113 @@
+{
+ "groups": {
+  "only_rl": {
+   "problems": [
+    "math500-164",
+    "math500-419",
+    "math500-431",
+    "math500-459"
+   ],
+   "base": {
+    "correct": 0.0,
+    "degenerate": 0.103,
+    "truncated": 0.174,
+    "no_answer": 0.0,
+    "wrong": 0.724
+   },
+   "rl": {
+    "correct": 0.172,
+    "degenerate": 0.0,
+    "truncated": 0.108,
+    "no_answer": 0.0,
+    "wrong": 0.72
+   }
+  },
+  "only_base": {
+   "problems": [
+    "math500-26"
+   ],
+   "base": {
+    "correct": 0.051,
+    "degenerate": 0.004,
+    "truncated": 0.074,
+    "no_answer": 0.0,
+    "wrong": 0.871
+   },
+   "rl": {
+    "correct": 0.0,
+    "degenerate": 0.0,
+    "truncated": 0.0,
+    "no_answer": 0.0,
+    "wrong": 1.0
+   }
+  },
+  "all": {
+   "problems": [
+    "math500-100",
+    "math500-108",
+    "math500-118",
+    "math500-130",
+    "math500-150",
+    "math500-153",
+    "math500-164",
+    "math500-17",
+    "math500-196",
+    "math500-199",
+    "math500-201",
+    "math500-231",
+    "math500-24",
+    "math500-247",
+    "math500-26",
+    "math500-274",
+    "math500-285",
+    "math500-295",
+    "math500-311",
+    "math500-326",
+    "math500-333",
+    "math500-366",
+    "math500-367",
+    "math500-370",
+    "math500-393",
+    "math500-405",
+    "math500-415",
+    "math500-419",
+    "math500-420",
+    "math500-431",
+    "math500-436",
+    "math500-44",
+    "math500-452",
+    "math500-459",
+    "math500-481",
+    "math500-493",
+    "math500-56",
+    "math500-58",
+    "math500-62",
+    "math500-64"
+   ],
+   "base": {
+    "correct": 0.208,
+    "degenerate": 0.071,
+    "truncated": 0.118,
+    "no_answer": 0.0,
+    "wrong": 0.603
+   },
+   "rl": {
+    "correct": 0.473,
+    "degenerate": 0.002,
+    "truncated": 0.063,
+    "no_answer": 0.0,
+    "wrong": 0.462
+   }
+  }
+ },
+ "independence": {
+  "base": {
+   "duplicate_within_seed": 0.00498046875,
+   "shared_across_seeds": 86
+  },
+  "rl": {
+   "duplicate_within_seed": 0.12763671875,
+   "shared_across_seeds": 849
+  }
+ }
+}
